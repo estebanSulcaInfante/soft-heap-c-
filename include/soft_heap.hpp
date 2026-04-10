@@ -1,6 +1,63 @@
 #ifndef SOFT_HEAP_HPP
 #define SOFT_HEAP_HPP
 
+#include <cstdlib>
+
+// ============================================================
+// Pool Allocator: Elimina overhead de new/delete individuales.
+// Asigna bloques de BLOCK_SIZE objetos de golpe y recicla
+// objetos liberados via free-list. O(1) alloc/dealloc.
+// ============================================================
+template <typename T, int BLOCK_SIZE = 2048> class PoolAllocator {
+    struct Block {
+        T data[BLOCK_SIZE];
+        Block *next;
+    };
+
+    Block *blocks_;
+    T *free_list_;
+    int cursor_; // proximo slot libre en el bloque actual
+
+  public:
+    PoolAllocator() : blocks_(nullptr), free_list_(nullptr), cursor_(BLOCK_SIZE) {}
+
+    ~PoolAllocator() {
+        Block *b = blocks_;
+        while (b) {
+            Block *next = b->next;
+            std::free(b);
+            b = next;
+        }
+    }
+
+    T *allocate() {
+        // 1. Si hay objetos reciclados, reusar
+        if (free_list_) {
+            T *obj = free_list_;
+            free_list_ = *reinterpret_cast<T **>(free_list_);
+            return obj;
+        }
+        // 2. Si el bloque actual se lleno, crear uno nuevo
+        if (cursor_ >= BLOCK_SIZE) {
+            Block *b =
+                static_cast<Block *>(std::malloc(sizeof(Block)));
+            b->next = blocks_;
+            blocks_ = b;
+            cursor_ = 0;
+        }
+        return &blocks_->data[cursor_++];
+    }
+
+    void deallocate(T *obj) {
+        // Insertar al inicio de la free-list
+        *reinterpret_cast<T **>(obj) = free_list_;
+        free_list_ = obj;
+    }
+};
+
+// ============================================================
+// Estructuras del Soft Heap
+// ============================================================
 struct Element {
     int key;
     int vertex;
@@ -8,7 +65,7 @@ struct Element {
 };
 
 struct Item {
-    int common_key; // La clave corrupta (la que ve el heap)
+    int common_key;
     Element *first;
     Element *last;
 };
@@ -21,40 +78,50 @@ struct Node {
 
 struct Head {
     Node *root;
-    int rank; // ¡Añadido! Vital para que el merge_sorted_lists sea rápido
+    int rank;
     Head *next, *prev;
-    Head *suffix_min; // O(1) Apunta al Head con menor common_key de aqui en
-                      // adelante.
+    Head *suffix_min;
 };
 
+// ============================================================
+// Soft Heap
+// ============================================================
 namespace soft_heap {
 
 class SoftHeap {
-  private: // Es buena práctica encapsular estos métodos internos
+  private:
     double error_rate;
-    int r;      // ¡Cambiado a int! El límite de rango debe ser entero.
-    Head *head; // Tu centinela
+    int r;
+    Head *head; // centinela
+    int size_;
 
+    // Memory pools - una por tipo de objeto
+    PoolAllocator<Element, 4096> elem_pool;
+    PoolAllocator<Item, 2048> item_pool;
+    PoolAllocator<Node, 2048> node_pool;
+    PoolAllocator<Head, 512> head_pool;
+
+    // Helpers de pool
+    Element *new_element(int key, int vertex);
+    Item *new_item(int common_key, Element *first, Element *last);
+    Node *new_node(int rank, Node *left, Node *right, Item *item);
+    Head *new_head(Node *root, int rank);
+
+    // Operaciones internas
     Node *combine(Node *node1, Node *node2);
     void update_suffix_min(Head *tail);
     Head *merge_sorted_lists(Head *list1, Head *list2);
-    Node *sift(Node *node); // El sift es uso interno del heap, mejor privado.
+    Node *sift(Node *node);
+    void recycle_tree(Node *node);
 
   public:
-    // El error_rate teóricamente debe estar entre 0 y 0.5 exclusivo.
     SoftHeap(double error_rate = 0.1);
     ~SoftHeap();
 
-    // Core operations
-    // ¡Actualizado! Dijkstra necesita saber el vértice que estás insertando.
     void insert(int key, int vertex);
-
-    // ¡Actualizado! Dijkstra necesita recuperar TANTO la distancia como el
-    // vértice. Retornar solo int te dejaría ciego sobre qué nodo del grafo
-    // procesar.
     Element extract_min();
-
     void merge(SoftHeap &other);
+    bool empty() const { return size_ == 0; }
 };
 
 } // namespace soft_heap

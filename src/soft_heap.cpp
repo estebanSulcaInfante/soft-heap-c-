@@ -1,67 +1,238 @@
 #include "soft_heap.hpp"
-#include <algorithm> // Para std::swap
-#include <climits>   // Para INT_MAX (Infinito)
-#include <cmath>
+#include <algorithm> // std::swap
+#include <climits>   // INT_MAX
+#include <cmath>     // ceil, log2
 
 namespace soft_heap {
 
+// ============================================================
+// Factory helpers: pool allocation + initialization
+// ============================================================
+Element *SoftHeap::new_element(int key, int vertex) {
+    Element *e = elem_pool.allocate();
+    e->key = key;
+    e->vertex = vertex;
+    e->next = nullptr;
+    return e;
+}
+
+Item *SoftHeap::new_item(int common_key, Element *first, Element *last) {
+    Item *it = item_pool.allocate();
+    it->common_key = common_key;
+    it->first = first;
+    it->last = last;
+    return it;
+}
+
+Node *SoftHeap::new_node(int rank, Node *left, Node *right, Item *item) {
+    Node *n = node_pool.allocate();
+    n->rank = rank;
+    n->left = left;
+    n->right = right;
+    n->item = item;
+    return n;
+}
+
+Head *SoftHeap::new_head(Node *root, int rank) {
+    Head *h = head_pool.allocate();
+    h->root = root;
+    h->rank = rank;
+    h->next = nullptr;
+    h->prev = nullptr;
+    h->suffix_min = nullptr;
+    return h;
+}
+
+// ============================================================
+// Constructor / Destructor
+// ============================================================
 SoftHeap::SoftHeap(double error_rate)
-    : error_rate(error_rate), r(ceil(log2(1 / error_rate)) + 5) {
-    // Initialization
-    // centinel
-    head = new Head();
+    : error_rate(error_rate), r(ceil(log2(1 / error_rate)) + 5), size_(0) {
+    // Centinela
+    head = head_pool.allocate();
     head->next = head;
     head->prev = head;
     head->root = nullptr;
     head->suffix_min = head;
+    head->rank = -1;
 }
 
 SoftHeap::~SoftHeap() {
-    // Cleanup`
+    // Los pools se destruyen automaticamente y liberan toda la memoria
+    // de golpe. No necesitamos recorrer arboles ni listas.
 }
 
+// ============================================================
+// Reciclar (devolver al pool) un sub-arbol completo
+// ============================================================
+void SoftHeap::recycle_tree(Node *node) {
+    if (node == nullptr)
+        return;
+
+    recycle_tree(node->left);
+    recycle_tree(node->right);
+
+    // Reciclar Elements del Item
+    if (node->item != nullptr) {
+        Element *e = node->item->first;
+        while (e != nullptr) {
+            Element *next_e = e->next;
+            elem_pool.deallocate(e);
+            e = next_e;
+        }
+        item_pool.deallocate(node->item);
+    }
+
+    node_pool.deallocate(node);
+}
+
+// ============================================================
+// Insert
+// ============================================================
 void SoftHeap::insert(int key, int vertex) {
-    // Implementation body
+    size_++;
+
+    // Crear un arbol de un solo nodo
+    Element *e = new_element(key, vertex);
+    Item *it = new_item(key, e, e);
+    Node *n = new_node(0, nullptr, nullptr, it);
+    Head *h = new_head(n, 0);
+
+    // Romper circularidad temporalmente
+    Head *list1_start = this->head->next;
+    if (list1_start != this->head) {
+        this->head->prev->next = nullptr;
+    } else {
+        list1_start = nullptr;
+    }
+
+    h->next = nullptr;
+    h->prev = nullptr;
+
+    Head *mergedList = merge_sorted_lists(list1_start, h);
+
+    // Consolidar
+    Head *curr = mergedList;
+    Head *next_h = curr->next;
+
+    while (next_h != nullptr) {
+        if (curr->rank != next_h->rank ||
+            (next_h->next != nullptr && next_h->next->rank == curr->rank)) {
+            curr = next_h;
+        } else {
+            Node *combined_root = combine(curr->root, next_h->root);
+            curr->root = combined_root;
+            curr->rank = combined_root->rank;
+            curr->next = next_h->next;
+            if (next_h->next != nullptr) {
+                next_h->next->prev = curr;
+            }
+            head_pool.deallocate(next_h);
+        }
+        next_h = curr->next;
+    }
+
+    // Restaurar circularidad
+    this->head->next = mergedList;
+    mergedList->prev = this->head;
+
+    Head *tail = mergedList;
+    while (tail->next != nullptr) {
+        tail = tail->next;
+    }
+    tail->next = this->head;
+    this->head->prev = tail;
+
+    update_suffix_min(tail);
 }
 
+// ============================================================
+// Extract Min
+// ============================================================
 Element SoftHeap::extract_min() {
-    // Implementation body
-    return Element();
+    size_--;
+
+    Head *min_head = this->head->next->suffix_min;
+    Node *min_node = min_head->root;
+    Item *min_item = min_node->item;
+
+    // Extraer primer Element
+    Element *e = min_item->first;
+    Element result;
+    result.key = e->key;
+    result.vertex = e->vertex;
+    result.next = nullptr;
+
+    min_item->first = e->next;
+    if (min_item->first == nullptr) {
+        min_item->last = nullptr;
+    }
+    elem_pool.deallocate(e);
+
+    // Si el Item quedo vacio, rellenar o podar
+    if (min_item->first == nullptr) {
+        if (min_node->left == nullptr && min_node->right == nullptr) {
+            // Hoja vacia -> eliminar Head de la lista circular
+            Head *prev_h = min_head->prev;
+            Head *next_h = min_head->next;
+            prev_h->next = next_h;
+            next_h->prev = prev_h;
+
+            item_pool.deallocate(min_node->item);
+            node_pool.deallocate(min_node);
+            head_pool.deallocate(min_head);
+
+            if (this->head->next == this->head) {
+                return result;
+            }
+
+            Head *tail = this->head->prev;
+            update_suffix_min(tail);
+        } else {
+            // No es hoja: rellenar con sift
+            min_head->root = sift(min_node);
+
+            if (min_head->root->item->first == nullptr) {
+                Head *prev_h = min_head->prev;
+                Head *next_h = min_head->next;
+                prev_h->next = next_h;
+                next_h->prev = prev_h;
+
+                recycle_tree(min_head->root);
+                head_pool.deallocate(min_head);
+
+                if (this->head->next == this->head) {
+                    return result;
+                }
+            }
+
+            Head *tail = this->head->prev;
+            update_suffix_min(tail);
+        }
+    }
+
+    return result;
 }
 
+// ============================================================
+// Combine: unir dos arboles del mismo rango
+// ============================================================
 Node *SoftHeap::combine(Node *node1, Node *node2) {
-    // 1. Crear el nuevo nodo raíz para el árbol combinado
-    Node *z = new Node();
-
-    // 2. El nuevo rango es el rango de los hijos + 1
-    // (Asumimos por diseño que node1->rank == node2->rank)
-    z->rank = node1->rank + 1;
-
-    // 3. Asignar los hijos
-    z->left = node1;
-    z->right = node2;
-
-    // 4. Preparar el "Saco" (Item) vacío para este nuevo nodo
-    z->item = new Item();
-    z->item->first = nullptr;
-    z->item->last = nullptr;
-    z->item->common_key = INT_MAX; // Listo para ser rellenado
-
-    // 5. ¡El toque mágico del Soft Heap!
-    // Como el padre está vacío, obligamos a que succione datos de sus nuevos
-    // hijos. Aquí es donde el sift podría evaluar la condición de corrupción
-    // debido al nuevo rango.
+    Item *empty_item = new_item(INT_MAX, nullptr, nullptr);
+    Node *z = new_node(node1->rank + 1, node1, node2, empty_item);
     return sift(z);
 }
+
+// ============================================================
+// Update Suffix Min
+// ============================================================
 void SoftHeap::update_suffix_min(Head *tail) {
     Head *curr = tail;
 
-    while (curr != this->head) { // Detenerse en el centinela
+    while (curr != this->head) {
         if (curr->next == this->head) {
-            // Si es el último nodo real, su suffix_min es él mismo
             curr->suffix_min = curr;
         } else {
-            // Compara su propia raíz con el suffix_min del siguiente
             if (curr->root->item->common_key <=
                 curr->next->suffix_min->root->item->common_key) {
                 curr->suffix_min = curr;
@@ -73,29 +244,27 @@ void SoftHeap::update_suffix_min(Head *tail) {
     }
 }
 
-// Función auxiliar
+// ============================================================
+// Merge Sorted Lists
+// ============================================================
 Head *SoftHeap::merge_sorted_lists(Head *list1, Head *list2) {
-    // Usamos un Head dummy estático para anclar el inicio de la nueva lista.
-    // Esto nos ahorra hacer ifs para ver quién es el primer elemento.
     Head dummy;
     dummy.next = nullptr;
     Head *tail = &dummy;
 
-    // Mientras ambas listas tengan elementos
     while (list1 != nullptr && list2 != nullptr) {
         if (list1->rank <= list2->rank) {
             tail->next = list1;
-            list1->prev = tail; // Doble enlace
+            list1->prev = tail;
             list1 = list1->next;
         } else {
             tail->next = list2;
-            list2->prev = tail; // Doble enlace
+            list2->prev = tail;
             list2 = list2->next;
         }
         tail = tail->next;
     }
 
-    // Si list1 se vació pero list2 aún tiene elementos (o viceversa)
     if (list1 != nullptr) {
         tail->next = list1;
         list1->prev = tail;
@@ -104,11 +273,7 @@ Head *SoftHeap::merge_sorted_lists(Head *list1, Head *list2) {
         list2->prev = tail;
     }
 
-    // El verdadero inicio de la lista está después del dummy
     Head *merged_start = dummy.next;
-
-    // Limpiamos el puntero prev del primer elemento real para que no apunte al
-    // dummy local
     if (merged_start != nullptr) {
         merged_start->prev = nullptr;
     }
@@ -116,120 +281,114 @@ Head *SoftHeap::merge_sorted_lists(Head *list1, Head *list2) {
     return merged_start;
 }
 
-// Rellenar un nodo vacio "succionando" elementos de sus hijos.
+// ============================================================
+// Sift: succionar elementos de hijos hacia el padre
+// ============================================================
 Node *SoftHeap::sift(Node *node) {
-    // 1. Caso base: Si es hoja, no hay hijos de donde succionar elementos.
+    if (node == nullptr)
+        return nullptr;
+
+    // Caso base: hoja
     if (node->left == nullptr && node->right == nullptr) {
-        // Un nodo hoja que se queda vacio simplemente se mantiene ahi o se
-        // limpia. En implementaciones puras, a veces se destruye para liberar
-        // memoria.
         return node;
     }
 
-    // 2. Mantenimiento del Heap: El hijo izquierdo(porque me dio la gana)
-    // siempre debe ser el que tiene el menor common_key. Esto asegura que al
-    // "succionar", siempre tomamos los datos mas prioritarios.
-    if (node->right != nullptr &&
-        node->left->item->common_key > node->right->item->common_key) {
-        std::swap(node->left, node->right);
+    // Si solo tiene hijo derecho, moverlo a la izquierda
+    if (node->left == nullptr) {
+        node->left = node->right;
+        node->right = nullptr;
     }
 
-    // 3. Absorcion: El padre "roba" la lista completa de elementos del hijo
-    // izquierdo.
+    // Si ambos hijos existen, el izquierdo debe tener menor common_key
+    if (node->left != nullptr && node->right != nullptr) {
+        if (node->left->item->common_key > node->right->item->common_key) {
+            std::swap(node->left, node->right);
+        }
+    }
+
+    // Absorcion: robar la lista del hijo izquierdo
     node->item->first = node->left->item->first;
     node->item->last = node->left->item->last;
     node->item->common_key = node->left->item->common_key;
 
-    // Limpiamos el hijo izquierdo ya que nos entrego todos sus datos.
+    // Limpiar el hijo izquierdo
     node->left->item->first = nullptr;
     node->left->item->last = nullptr;
-    node->left->item->common_key = INT_MAX; // Representa "vacio" o infinito
+    node->left->item->common_key = INT_MAX;
 
-    // 4. LA CORRUPCION (El corazon del Soft Heap)
-    // r es el entero calculado a partir del double error_rate
+    // LA CORRUPCION
     if (node->right != nullptr && node->rank > this->r &&
         (node->rank % 2 == 1)) {
 
-        // Concatenamos las listas: la del derecho se pega al final de la del
-        // izquierdo (ahora en el padre) Esto es O(1)!
         node->item->last->next = node->right->item->first;
         node->item->last = node->right->item->last;
-
-        // Corrupcion de la clave: El padre asume la clave mas alta de los
-        // elementos que acaba de agrupar
         node->item->common_key = node->right->item->common_key;
 
-        // Limpiamos el hijo derecho
         node->right->item->first = nullptr;
         node->right->item->last = nullptr;
         node->right->item->common_key = INT_MAX;
     }
 
-    // 5. Recursividad: Rellenar los hijos que acabamos de vaciar
-    // Si el izquierdo quedo vacio (siempre pasa por el paso 3), lo rellenamos.
-    if (node->left->item->first == nullptr) {
+    // Podar o rellenar hijos vaciados
+    if (node->left->left == nullptr && node->left->right == nullptr) {
+        // Hoja vacia -> podar y reciclar
+        item_pool.deallocate(node->left->item);
+        node_pool.deallocate(node->left);
+        node->left = nullptr;
+    } else {
         node->left = sift(node->left);
     }
-    // Si el derecho quedo vacio (pasa si hubo corrupcion), lo rellenamos.
+
     if (node->right != nullptr && node->right->item->first == nullptr) {
-        node->right = sift(node->right);
+        if (node->right->left == nullptr && node->right->right == nullptr) {
+            item_pool.deallocate(node->right->item);
+            node_pool.deallocate(node->right);
+            node->right = nullptr;
+        } else {
+            node->right = sift(node->right);
+        }
     }
 
-    // Retornamos el nodo actual, ya rellenado y posiblemente corrompido
     return node;
 }
 
+// ============================================================
+// Merge: unir dos SoftHeaps
+// ============================================================
 void SoftHeap::merge(SoftHeap &other) {
-    // 1. Si el otro heap está vacío, no hacemos nada.
     if (other.head->next == other.head)
         return;
 
-    // --- PASO 1: ENTRELAZAR ---
-    // Imagina una función auxiliar que toma las dos listas (ignorando los
-    // centinelas) y devuelve el primer Head de una lista ordenada por rango.
     Head *list1 = this->head->next;
     Head *list2 = other.head->next;
 
-    // Romper la circularidad temporalmente para facilitar el recorrido
     this->head->prev->next = nullptr;
     other.head->prev->next = nullptr;
 
-    Head *mergedList =
-        merge_sorted_lists(list1, list2); // Función auxiliar clásica de listas
+    Head *mergedList = merge_sorted_lists(list1, list2);
 
-    // --- PASO 2: CONSOLIDAR (La Suma) ---
     Head *prev = nullptr;
     Head *curr = mergedList;
     Head *next = curr->next;
 
     while (next != nullptr) {
-        // Casos donde NO consolidamos (avanzamos punteros)
         if (curr->rank != next->rank ||
             (next->next != nullptr && next->next->rank == curr->rank)) {
             prev = curr;
             curr = next;
-        }
-        // Caso donde SÍ consolidamos (mismo rango)
-        else {
-            // ¡Aquí entra la magia de tu función combine!
+        } else {
             Node *combined_root = combine(curr->root, next->root);
-
-            // Reutilizamos el Head 'curr' para guardar el nuevo árbol
             curr->root = combined_root;
             curr->rank = combined_root->rank;
-
-            // Eliminamos el 'next' de la lista porque fue absorbido
             curr->next = next->next;
             if (next->next != nullptr) {
                 next->next->prev = curr;
             }
-            delete next; // Liberamos el Head que ya no se usa
+            head_pool.deallocate(next);
         }
         next = curr->next;
     }
 
-    // --- PASO 3: RESTAURAR CIRCULARIDAD Y SUFFIX_MIN ---
-    // Volvemos a conectar la mergedList ya consolidada a nuestro centinela
     this->head->next = mergedList;
     mergedList->prev = this->head;
 
@@ -240,11 +399,13 @@ void SoftHeap::merge(SoftHeap &other) {
     tail->next = this->head;
     this->head->prev = tail;
 
-    // Recalcular los suffix_min desde la cola hacia la cabeza
     update_suffix_min(tail);
+    
+    this->size_ += other.size_;
+    other.size_ = 0;
 
-    // Vaciamos el otro heap para evitar punteros colgantes (Dangling pointers)
     other.head->next = other.head;
     other.head->prev = other.head;
 }
+
 } // namespace soft_heap
