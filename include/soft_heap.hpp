@@ -1,11 +1,6 @@
 #ifndef SOFT_HEAP_HPP
 #define SOFT_HEAP_HPP
 
-// TODO: Define the structures for the Soft Heap:
-// 1. Node (containing item, list of elements, ckey)
-// 2. Tree/Queue
-// 3. Methods: MakeHeap, Insert, ExtractMin, Meld
-
 struct Element {
     int key;
     int vertex;
@@ -26,27 +21,40 @@ struct Node {
 
 struct Head {
     Node *root;
+    int rank; // ¡Añadido! Vital para que el merge_sorted_lists sea rápido
     Head *next, *prev;
-    Head *suffix_min; //  O(1) Apunta al Head con menor common_key de aqui en
-                      //  adelante.
+    Head *suffix_min; // O(1) Apunta al Head con menor common_key de aqui en
+                      // adelante.
 };
 
 namespace soft_heap {
 
 class SoftHeap {
-    double error_rate; // error rate
-    double r;          // r = ceil(log2(1 / error_rate)) + 5
-    Head *head;
+  private: // Es buena práctica encapsular estos métodos internos
+    double error_rate;
+    int r;      // ¡Cambiado a int! El límite de rango debe ser entero.
+    Head *head; // Tu centinela
+
+    Node *combine(Node *node1, Node *node2);
+    void update_suffix_min(Head *tail);
+    Head *merge_sorted_lists(Head *list1, Head *list2);
+    Node *sift(Node *node); // El sift es uso interno del heap, mejor privado.
 
   public:
-    SoftHeap(double error_rate = 0.5);
+    // El error_rate teóricamente debe estar entre 0 y 0.5 exclusivo.
+    SoftHeap(double error_rate = 0.1);
     ~SoftHeap();
 
     // Core operations
-    void insert(int key);
-    int extract_min();
+    // ¡Actualizado! Dijkstra necesita saber el vértice que estás insertando.
+    void insert(int key, int vertex);
+
+    // ¡Actualizado! Dijkstra necesita recuperar TANTO la distancia como el
+    // vértice. Retornar solo int te dejaría ciego sobre qué nodo del grafo
+    // procesar.
+    Element extract_min();
+
     void merge(SoftHeap &other);
-    Node *sift(Node *node);
 };
 
 } // namespace soft_heap
