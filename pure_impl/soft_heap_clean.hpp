@@ -62,6 +62,10 @@ class SoftHeap {
     
     bool empty() const { return size_ == 0; }
     int size() const { return size_; }
+
+    // Accesos especiales para serializacion en Demo Visual
+    Head* get_head() const { return head; }
+    int get_r() const { return r; }
 };
 
 } // namespace soft_heap_clean

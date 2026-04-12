@@ -60,3 +60,9 @@ target_compile_definitions(soft_heap_dual_prim PRIVATE ENABLE_OP_COUNT)
 # If we want to add tests later, we can add them here
 # enable_testing()
 # add_subdirectory(tests)
+
+# Executable for Visual Demo Backend Server
+add_executable(soft_heap_viz_server visual_demo/backend/server.cpp pure_impl/soft_heap_clean.cpp)
+if(WIN32)
+    target_link_libraries(soft_heap_viz_server ws2_32)
+endif()

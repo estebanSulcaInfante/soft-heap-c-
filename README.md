@@ -10,8 +10,56 @@ Este proyecto proporciona una implementación pura y robusta en C++ de la estruc
 - `pure_impl/`: **Material educativo**. Contiene una versión conceptual limpia del `Soft Heap` (sin optimizadores de hardware ni heurísticas de profiler) ideal para estudiar su lógica algorítmica fundamental utilizando asignación de memoria estándar C++.
 - `include/` y `src/`: El *core* de alto rendimiento. Implementación optimizada con Object Pools, Macros de Conteo Asintótico y algoritmos de grafos (Dijkstra, Prim).
 - `benchmarks/`: Módulos de pruebas de estrés en tiempo real (operaciones de manipulación masiva, conteo teórico, mitigación de caché).
-- `visual_demo/`: *(Próximamente)* Interfaz y espacio reservado para una demo interactiva.
+- `visual_demo/backend/`: Servidor HTTP nativo en C++ (`httplib` + `nlohmann/json`) que expone la estructura interna del Soft Heap como API REST en tiempo real.
+- `visual_demo/frontend/`: Aplicación React/Vite con interfaz premium (Dark Theme, Glassmorphism) para visualizar árboles, rangos, suffix-min y la corrupción de claves.
 - `CMakeLists.txt`: Sistema de construcción nativo.
+
+---
+
+## 🎮 Visual Demo — Setup & Uso
+
+La demo visual conecta una interfaz web interactiva directamente con tu binario C++ compilado. **No hay emulación ni reescritura en JavaScript**: cada operación que ves en pantalla es ejecutada por tu código C++ nativo en memoria real.
+
+### Requisitos Previos
+
+- **C++17**, **CMake 3.14+**, compilador (GCC/MinGW/Clang)
+- **Node.js 18+** y **npm**
+
+### 1. Compilar el Backend C++
+
+```bash
+cmake -B build -G "MinGW Makefiles"
+cmake --build build --target soft_heap_viz_server
+```
+
+### 2. Levantar el Servidor C++
+
+```bash
+./build/soft_heap_viz_server.exe    # Windows
+./build/soft_heap_viz_server        # Linux/Mac
+```
+El servidor arrancará en `http://localhost:8080`.
+
+### 3. Instalar y Levantar el Frontend
+
+```bash
+cd visual_demo/frontend
+npm install
+npm run dev
+```
+Abre tu navegador en **http://localhost:5173**.
+
+### Funcionalidades de la Demo
+
+| Función | Descripción |
+|---------|-------------|
+| **Insert personalizado** | Escribe `Key` y `Vertex` manualmente, o presiona `Random` para valores aleatorios. |
+| **Dual Heaps** | Dos heaps independientes (Primary y Secondary) con controles separados. |
+| **Merge** | Fusiona destructivamente el Secondary Heap dentro del Primary usando `SoftHeap::merge()` de C++. |
+| **Extract Min** | Extrae el mínimo de cualquiera de los dos heaps y muestra el resultado. |
+| **Corruption Highlighting** | Elementos cuya clave original difiere del `common_key` de su nodo se resaltan en **rojo con pulso ⚡**, demostrando visualmente dónde ocurre la corrupción del Soft Heap. Elementos limpios aparecen en verde. |
+| **Operation Log** | Panel lateral con historial timestampeado de todas las operaciones, coloreado por heap de origen. |
+| **Reset** | Destruye ambos heaps y reinicia desde cero. |
 
 ## Construcción (Build)
 
