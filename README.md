@@ -6,8 +6,10 @@ Este proyecto proporciona una implementación pura y robusta en C++ de la estruc
 
 ## Estructura del Proyecto
 
-- `include/`: Archivos de cabecera (`.hpp`) para Soft Heap, Binary Heap, Pointer Binary Heap, op_counter y los algoritmos (Dijkstra, MST).
-- `src/`: Archivos fuente (`.cpp`) y los programas de pruebas de estrés (benchmarks de inserción, extracción, dualidad y heurísticas).
+- `pure_impl/`: **Material educativo**. Contiene una versión conceptual limpia del `Soft Heap` (sin optimizadores de hardware ni heurísticas de profiler) ideal para estudiar su lógica algorítmica fundamental utilizando asignación de memoria estándar C++.
+- `include/` y `src/`: El *core* de alto rendimiento. Implementación optimizada con Object Pools, Macros de Conteo Asintótico y algoritmos de grafos (Dijkstra, Prim).
+- `benchmarks/`: Módulos de pruebas de estrés en tiempo real (operaciones de manipulación masiva, conteo teórico, mitigación de caché).
+- `visual_demo/`: *(Próximamente)* Interfaz y espacio reservado para una demo interactiva.
 - `CMakeLists.txt`: Sistema de construcción nativo.
 
 ## Construcción (Build)
