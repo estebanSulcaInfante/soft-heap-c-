@@ -3,6 +3,7 @@
 Este proyecto proporciona una implementación pura y robusta en C++ de la estructura de datos **Soft Heap**, diseñada originalmente por Bernard Chazelle (autor del mítico algoritmo del Árbol de Expansión Mínima). El foco primario de este repositorio es **validar empíricamente su asintótica teórica $\mathcal{O}(1)$ amortizada** y aislar sus ventajas (y sobrecargos de hardware) frente a los Colas de Prioridad tradicionales (Binary Heaps) al aplicarlo en algoritmos de grafos densos como el Algoritmo de Prim (MST) y Dijkstra.
 
 ---
+## Video de demo visual: https://drive.google.com/drive/folders/1PGVXLvkim_5UvCmS6pxMn5Q0GLTMafJC
 
 ## Estructura del Proyecto
 
