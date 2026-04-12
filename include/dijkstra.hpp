@@ -10,12 +10,17 @@ struct Edge {
     int weight;
 };
 
-// Returns a vector of shortest distances from the 'start' node.
-// We will test passing our soft_heap implementation to this algorithm.
-std::vector<int> dijkstra_with_soft_heap(const std::vector<std::vector<Edge>>& graph, int start);
+// Dijkstra con nuestro Binary Heap manual (baseline justo)
+std::vector<int>
+dijkstra_binary_heap(const std::vector<std::vector<Edge>> &graph, int start);
 
-// Standard priority_queue implementation for baseline performance metrics.
-std::vector<int> dijkstra_standard(const std::vector<std::vector<Edge>>& graph, int start);
+// Dijkstra con Soft Heap (el que queremos evaluar)
+std::vector<int>
+dijkstra_with_soft_heap(const std::vector<std::vector<Edge>> &graph, int start, double epsilon = 0.1);
+
+// Dijkstra con std::priority_queue (referencia adicional)
+std::vector<int>
+dijkstra_standard(const std::vector<std::vector<Edge>> &graph, int start);
 
 } // namespace algorithms
 

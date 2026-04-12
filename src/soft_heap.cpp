@@ -90,6 +90,7 @@ void SoftHeap::recycle_tree(Node *node) {
 // Insert
 // ============================================================
 void SoftHeap::insert(int key, int vertex) {
+    OP_INC; // operacion insert
     size_++;
 
     // Crear un arbol de un solo nodo
@@ -116,6 +117,7 @@ void SoftHeap::insert(int key, int vertex) {
     Head *next_h = curr->next;
 
     while (next_h != nullptr) {
+        OP_INC; // iteracion de consolidacion
         if (curr->rank != next_h->rank ||
             (next_h->next != nullptr && next_h->next->rank == curr->rank)) {
             curr = next_h;
@@ -138,6 +140,7 @@ void SoftHeap::insert(int key, int vertex) {
 
     Head *tail = mergedList;
     while (tail->next != nullptr) {
+        OP_INC; // recorrido a tail
         tail = tail->next;
     }
     tail->next = this->head;
@@ -150,6 +153,7 @@ void SoftHeap::insert(int key, int vertex) {
 // Extract Min
 // ============================================================
 Element SoftHeap::extract_min() {
+    OP_INC; // operacion extract_min
     size_--;
 
     Head *min_head = this->head->next->suffix_min;
@@ -218,6 +222,7 @@ Element SoftHeap::extract_min() {
 // Combine: unir dos arboles del mismo rango
 // ============================================================
 Node *SoftHeap::combine(Node *node1, Node *node2) {
+    OP_INC; // operacion combine
     Item *empty_item = new_item(INT_MAX, nullptr, nullptr);
     Node *z = new_node(node1->rank + 1, node1, node2, empty_item);
     return sift(z);
@@ -230,6 +235,7 @@ void SoftHeap::update_suffix_min(Head *tail) {
     Head *curr = tail;
 
     while (curr != this->head) {
+        OP_INC; // iteracion suffix_min
         if (curr->next == this->head) {
             curr->suffix_min = curr;
         } else {
@@ -253,6 +259,7 @@ Head *SoftHeap::merge_sorted_lists(Head *list1, Head *list2) {
     Head *tail = &dummy;
 
     while (list1 != nullptr && list2 != nullptr) {
+        OP_INC; // iteracion merge_sorted
         if (list1->rank <= list2->rank) {
             tail->next = list1;
             list1->prev = tail;
@@ -285,6 +292,7 @@ Head *SoftHeap::merge_sorted_lists(Head *list1, Head *list2) {
 // Sift: succionar elementos de hijos hacia el padre
 // ============================================================
 Node *SoftHeap::sift(Node *node) {
+    OP_INC; // llamada recursiva sift
     if (node == nullptr)
         return nullptr;
 
@@ -404,8 +412,19 @@ void SoftHeap::merge(SoftHeap &other) {
     this->size_ += other.size_;
     other.size_ = 0;
 
+    // Robar recursos del pool de other para evitar Dangling Pointers al ser destruida
+    this->elem_pool.splice(other.elem_pool);
+    this->item_pool.splice(other.item_pool);
+    this->node_pool.splice(other.node_pool);
+    this->head_pool.splice(other.head_pool);
+
+    // Re-generar un head centinela limpio para other desde su pool ahora vacío
+    other.head = other.head_pool.allocate();
     other.head->next = other.head;
     other.head->prev = other.head;
+    other.head->root = nullptr;
+    other.head->suffix_min = other.head;
+    other.head->rank = -1;
 }
 
 } // namespace soft_heap

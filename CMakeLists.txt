@@ -6,15 +6,56 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Optimizaciones de rendimiento
+set(CMAKE_CXX_FLAGS_RELEASE "-O2")
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
 # Include directories
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)
 
-# Executable
+# Executable Dijkstra
 add_executable(soft_heap_dijkstra
-    src/main.cpp
+    src/benchmark_runner.cpp
     src/soft_heap.cpp
     src/dijkstra.cpp
 )
+
+# Executable MST (Prim)
+add_executable(soft_heap_mst
+    src/mst_benchmark.cpp
+    src/soft_heap.cpp
+    src/mst.cpp
+)
+
+# Executable Cache Sabotage
+add_executable(soft_heap_cache
+    src/cache_sabotage_benchmark.cpp
+    src/soft_heap.cpp
+    src/dijkstra.cpp
+)
+
+# Executable Cache-Evicting MST Benchmark
+add_executable(soft_heap_cache_mst
+    src/cache_evict_mst_benchmark.cpp
+    src/soft_heap.cpp
+    src/mst.cpp
+)
+
+# Executable Dualidad Benchmark (Conteo Teorico vs Tiempo Real)
+add_executable(soft_heap_dual
+    src/dualidad_bench.cpp
+    src/soft_heap.cpp
+)
+target_compile_definitions(soft_heap_dual PRIVATE ENABLE_OP_COUNT)
+
+# Executable Dualidad Prim MST Benchmark
+add_executable(soft_heap_dual_prim
+    src/dualidad_prim_bench.cpp
+    src/soft_heap.cpp
+)
+target_compile_definitions(soft_heap_dual_prim PRIVATE ENABLE_OP_COUNT)
 
 # If we want to add tests later, we can add them here
 # enable_testing()
